@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="es-CL">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Calculadora de Finiquito Laboral — Chile</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="container topbar-inner">
+    <div class="logo-badge" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M12 2L3 6v2h18V6l-9-4z" fill="currentColor"/>
+        <path d="M4 10v8h2v-8H4zm6 0v8h2v-8h-2zm6 0v8h2v-8h-2z" fill="currentColor"/>
+        <rect x="3" y="19" width="18" height="2" rx="0.5" fill="currentColor"/>
+      </svg>
+    </div>
+    <div>
+      <h1>Calculadora de Finiquito Laboral</h1>
+      <p class="subtitle">Basada en el Código del Trabajo de Chile (Arts. 159 al 178, 67 al 73)</p>
+    </div>
+  </div>
+</header>
+<div class="flag-stripe" aria-hidden="true"></div>
+
+<main class="container">
+
+  <form id="finiquito-form" novalidate>
+
+    <section class="card">
+      <h2><span class="step-badge">1</span>Datos del contrato</h2>
+      <div class="grid-2">
+        <div class="field">
+          <label for="fechaInicio">Fecha de inicio del contrato</label>
+          <input type="date" id="fechaInicio" required>
+        </div>
+        <div class="field">
+          <label for="fechaTermino">Fecha de término del contrato</label>
+          <input type="date" id="fechaTermino" required>
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="field">
+          <label for="region">Región de prestación de servicios</label>
+          <select id="region">
+            <option value="normal">Resto del país (15 días hábiles de feriado base)</option>
+            <option value="austral">XI, XII región o Provincia de Palena (20 días hábiles)</option>
+          </select>
+        </div>
+        <div class="field checkbox-field">
+          <label class="checkbox-label">
+            <input type="checkbox" id="antes1981">
+            Trabajador contratado antes del 14-08-1981 (sin tope de 11 años, Art. 163)
+          </label>
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="field">
+          <label for="aniosOtrosEmpleadores">Años computables con empleadores anteriores para feriado progresivo (máx. 10, Art. 68)</label>
+          <input type="number" id="aniosOtrosEmpleadores" min="0" max="10" value="0">
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2><span class="step-badge">2</span>Remuneración</h2>
+      <div class="field">
+        <label class="checkbox-label">
+          <input type="checkbox" id="esVariable">
+          Remuneración variable (comisiones, tratos) — se promediarán los últimos 3 meses (Art. 71 y 172)
+        </label>
+      </div>
+      <div id="remFijaWrap" class="grid-2">
+        <div class="field">
+          <label for="remuneracionFija">Última remuneración mensual bruta (CLP)</label>
+          <input type="number" id="remuneracionFija" min="0" step="1">
+        </div>
+      </div>
+      <div id="remVariableWrap" class="grid-3 hidden">
+        <div class="field">
+          <label for="rem1">Remuneración mes -1 (CLP)</label>
+          <input type="number" id="rem1" min="0" step="1">
+        </div>
+        <div class="field">
+          <label for="rem2">Remuneración mes -2 (CLP)</label>
+          <input type="number" id="rem2" min="0" step="1">
+        </div>
+        <div class="field">
+          <label for="rem3">Remuneración mes -3 (CLP)</label>
+          <input type="number" id="rem3" min="0" step="1">
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="field">
+          <label for="valorUF">Valor UF del día del pago (CLP)</label>
+          <div class="input-with-button">
+            <input type="number" id="valorUF" min="0" step="0.01" required>
+            <button type="button" id="btnUF" class="btn-secondary">Obtener UF de hoy</button>
+          </div>
+          <small id="ufStatus" class="hint"></small>
+        </div>
+      </div>
+      <p class="hint">Tope legal: ninguna indemnización puede calcularse sobre una remuneración mensual superior a 90 UF (Art. 172).</p>
+    </section>
+
+    <section class="card">
+      <h2><span class="step-badge">3</span>Causal de término del contrato</h2>
+      <div class="field">
+        <label for="causal">Causal invocada</label>
+        <select id="causal">
+          <optgroup label="Art. 159 — Causales objetivas (sin indemnización legal)">
+            <option value="159-1">159 N°1 — Mutuo acuerdo de las partes</option>
+            <option value="159-2">159 N°2 — Renuncia voluntaria del trabajador</option>
+            <option value="159-3">159 N°3 — Muerte del trabajador</option>
+            <option value="159-4">159 N°4 — Vencimiento del plazo convenido</option>
+            <option value="159-5">159 N°5 — Conclusión del trabajo o servicio (obra/faena)</option>
+            <option value="159-6">159 N°6 — Caso fortuito o fuerza mayor</option>
+          </optgroup>
+          <optgroup label="Art. 160 — Causales imputables al trabajador (sin indemnización)">
+            <option value="160">160 N°1 al N°7 — Causal disciplinaria/imputable al trabajador</option>
+          </optgroup>
+          <optgroup label="Art. 161 — Con derecho a indemnización por años de servicio">
+            <option value="161-1">161 inciso 1° — Necesidades de la empresa</option>
+            <option value="161-2">161 inciso 2° — Desahucio escrito (cargos de confianza / casa particular)</option>
+          </optgroup>
+          <optgroup label="Otras causales especiales">
+            <option value="161bis">161 bis — Invalidez total o parcial (+50% indemnización)</option>
+            <option value="163bis">163 bis — Liquidación concursal del empleador</option>
+            <option value="171">171 — Despido indirecto / Autodespido (incumplimiento grave del empleador)</option>
+          </optgroup>
+        </select>
+      </div>
+
+      <div id="obraFaenaWrap" class="field hidden">
+        <label class="checkbox-label">
+          <input type="checkbox" id="obraDesde2019">
+          Contrato por obra o faena suscrito desde el 01-01-2019 (da derecho a indemnización por tiempo servido, Art. 163 inciso 3° y Art. 23 transitorio)
+        </label>
+      </div>
+
+      <div id="avisoPrevioWrap" class="field hidden">
+        <label class="checkbox-label">
+          <input type="checkbox" id="avisoDado">
+          El empleador dio aviso escrito con 30 días de anticipación, a lo menos (Art. 162)
+        </label>
+        <p class="hint">Si no se marca, se paga la indemnización sustitutiva del aviso previo equivalente a la última remuneración mensual.</p>
+      </div>
+
+      <div class="field">
+        <label for="recargo">Recargo legal por despido injustificado, indebido o improcedente (Art. 168) — solo si existe sentencia o acuerdo en tal sentido</label>
+        <select id="recargo">
+          <option value="0">Sin recargo</option>
+          <option value="0.3">30% — Aplicación improcedente del Art. 161</option>
+          <option value="0.5">50% — Injustificada (Art. 159) o sin causal invocada</option>
+          <option value="0.8">80% — Aplicación indebida del Art. 160</option>
+          <option value="1">100% — Art. 160 N°1, N°5 o N°6 sin motivo plausible</option>
+        </select>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2><span class="step-badge">4</span>Feriado (vacaciones) y otros haberes pendientes</h2>
+      <div class="grid-2">
+        <div class="field">
+          <label for="diasFeriadoManual">Días de feriado legal pendientes (si los conoce con exactitud, opcional)</label>
+          <input type="number" id="diasFeriadoManual" min="0" step="0.01" placeholder="Dejar en blanco para calcular automáticamente">
+        </div>
+        <div class="field">
+          <label for="diasTrabajadosMes">Días trabajados y no pagados del último mes</label>
+          <input type="number" id="diasTrabajadosMes" min="0" max="30" step="1" value="0">
+        </div>
+      </div>
+      <div class="field">
+        <label for="otrosHaberes">Otros haberes pendientes (comisiones, bonos, horas extra ya devengadas) en CLP</label>
+        <input type="number" id="otrosHaberes" min="0" step="1" value="0">
+      </div>
+    </section>
+
+    <div class="actions">
+      <button type="submit" class="btn-primary">Calcular finiquito</button>
+      <button type="reset" class="btn-secondary">Limpiar</button>
+    </div>
+  </form>
+
+  <section id="resultados" class="card resultados hidden">
+    <h2><span class="step-badge step-badge-accent">✓</span>Resultado del cálculo</h2>
+    <div id="resultadoContenido"></div>
+  </section>
+
+  <footer class="disclaimer">
+    <p><strong>Aviso legal:</strong> esta calculadora entrega una <strong>estimación referencial</strong> en base a las reglas generales del Código del Trabajo chileno (Arts. 159 a 178 y 67 a 73). No reemplaza la asesoría de un abogado ni el cálculo oficial que debe ratificarse ante un ministro de fe (Inspector del Trabajo, notario, oficial del Registro Civil o secretario municipal), conforme al Art. 177. Verifique siempre el valor de la UF del día efectivo de pago y las condiciones particulares del contrato (pactos colectivos, indemnizaciones convencionales, gratificación, etc.).</p>
+  </footer>
+
+</main>
+
+<script src="app.js"></script>
+</body>
+</html>
