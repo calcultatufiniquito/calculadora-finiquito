@@ -93,6 +93,11 @@
       </div>
       <div class="grid-2">
         <div class="field">
+          <label for="gratificacionMensual">Gratificación pagada mes a mes (CLP, opcional)</label>
+          <input type="number" id="gratificacionMensual" min="0" step="1" value="0">
+          <p class="hint">Solo la gratificación que se paga mensualmente (legal del 25% prorrateada, o convencional mensual). Se suma a la base de la <strong>indemnización por años de servicio y aviso previo</strong> (Art. 172), pero se <strong>excluye del feriado proporcional</strong> (Art. 71 y 42 e). No la incluya si se paga una vez al año.</p>
+        </div>
+        <div class="field">
           <label for="valorUF">Valor UF del día del pago (CLP)</label>
           <div class="input-with-button">
             <input type="number" id="valorUF" min="0" step="0.01" required>
@@ -101,7 +106,7 @@
           <small id="ufStatus" class="hint"></small>
         </div>
       </div>
-      <p class="hint">Tope legal: ninguna indemnización puede calcularse sobre una remuneración mensual superior a 90 UF (Art. 172). No incluya aquí la gratificación legal o convencional (Art. 42 letra e) — si corresponde pagar la cuota de gratificación del mes de término, regístrela en "Otros haberes pendientes" más abajo.</p>
+      <p class="hint">Tope legal: la indemnización por años de servicio y el aviso previo no pueden calcularse sobre una remuneración mensual superior a 90 UF (Art. 172). El feriado proporcional no tiene ese tope (Art. 73).</p>
     </section>
 
     <section class="card">
@@ -212,7 +217,7 @@
         </div>
       </div>
       <div class="field">
-        <label for="otrosHaberes">Otros haberes pendientes (comisiones, bonos, cuota de gratificación del mes, horas extra ya devengadas) en CLP</label>
+        <label for="otrosHaberes">Otros haberes pendientes (comisiones o bonos ya devengados, horas extra impagas, etc.) en CLP</label>
         <input type="number" id="otrosHaberes" min="0" step="1" value="0">
       </div>
     </section>

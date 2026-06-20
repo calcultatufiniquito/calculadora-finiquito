@@ -246,7 +246,7 @@ async function obtenerUFDeHoy() {
 function calcularFiniquito(input, feriadosInfo) {
   const {
     fechaInicio, fechaTermino, region, antes1981, aniosOtrosEmpleadores,
-    esVariable, remuneracionFija, rem1, rem2, rem3, valorUF,
+    esVariable, remuneracionFija, rem1, rem2, rem3, valorUF, gratificacionMensual,
     causal, obraDesde2019, avisoDado, recargo,
     diasFeriadoManual, diasTrabajadosMes, otrosHaberes
   } = input;
@@ -255,12 +255,17 @@ function calcularFiniquito(input, feriadosInfo) {
   const end = parseDate(fechaTermino);
   const totalDias = daysBetween(start, end);
 
-  // Remuneración íntegra (Art. 71, sin tope) y remuneración topada a 90 UF (Art. 172, solo para indemnizaciones).
-  const remuneracionBase = esVariable ? (rem1 + rem2 + rem3) / 3 : remuneracionFija;
+  // Hay DOS bases de cálculo distintas:
+  //  - Base feriado (Art. 71): sueldo (o promedio de variables). EXCLUYE la gratificación,
+  //    porque el Art. 42 letra e) la define separada del sueldo. Sin tope de 90 UF (Art. 73).
+  //  - Base indemnización (Art. 172): "última remuneración mensual" = toda cantidad mensual,
+  //    INCLUIDA la gratificación pagada mes a mes. Con tope de 90 UF.
+  const remuneracionFeriado = esVariable ? (rem1 + rem2 + rem3) / 3 : remuneracionFija;
+  const remuneracionIndemnizacion = remuneracionFeriado + (gratificacionMensual || 0);
   const topeCLP = TOPE_UF_INDEMNIZACION * valorUF;
-  const remuneracionTopada = Math.min(remuneracionBase, topeCLP);
-  const seAplicoTopeRemuneracion = remuneracionBase > topeCLP;
-  const remuneracionDiaria = remuneracionBase / 30;
+  const remuneracionTopada = Math.min(remuneracionIndemnizacion, topeCLP);
+  const seAplicoTopeRemuneracion = remuneracionIndemnizacion > topeCLP;
+  const remuneracionDiaria = remuneracionFeriado / 30;
 
   const detalle = [];
   let total = 0;
@@ -332,7 +337,7 @@ function calcularFiniquito(input, feriadosInfo) {
 
   const fechaInicioConteo = addDays(end, 1);
   const { diasCorridos, fechaFinal } = habilesACorridos(diasHabiles, fechaInicioConteo, feriadosInfo.set);
-  const { valor: valorDiarioFeriado, nota: notaValorDiario } = calcularValorDiarioFeriado(input, remuneracionBase, diasFeriadoBase);
+  const { valor: valorDiarioFeriado, nota: notaValorDiario } = calcularValorDiarioFeriado(input, remuneracionFeriado, diasFeriadoBase);
   const montoFeriado = diasCorridos * valorDiarioFeriado;
 
   let notaFeriado = `${notaCalculoHabiles} = ${NUM.format(diasHabiles)} día(s) hábil(es) → ${NUM.format(diasCorridos)} día(s) corridos contados desde el ${formatFechaLarga(fechaInicioConteo)} (incluye sábados, domingos y feriados) × ${CLP.format(valorDiarioFeriado)} (${notaValorDiario})`;
@@ -351,7 +356,7 @@ function calcularFiniquito(input, feriadosInfo) {
     agregar('Otros haberes pendientes', otrosHaberes, 'Comisiones, bonos, gratificación del mes u horas extra ya devengadas, informados manualmente');
   }
 
-  return { detalle, total, remuneracionBase, remuneracionTopada, seAplicoTopeRemuneracion, totalDias };
+  return { detalle, total, remuneracionFeriado, remuneracionIndemnizacion, remuneracionTopada, seAplicoTopeRemuneracion, totalDias };
 }
 
 // ---------- Render ----------
@@ -408,7 +413,7 @@ function renderResultados(resultado) {
   if (resultado.seAplicoTopeRemuneracion) {
     const note = document.createElement('div');
     note.className = 'note-box';
-    note.textContent = `La remuneración mensual (${CLP.format(resultado.remuneracionBase)}) supera las 90 UF, por lo que las indemnizaciones por años de servicio y aviso previo se calcularon sobre el tope legal de ${CLP.format(resultado.remuneracionTopada)} (Art. 172). El feriado proporcional no tiene este tope (Art. 73) y se calculó sobre la remuneración íntegra completa.`;
+    note.textContent = `La última remuneración mensual para indemnizaciones (${CLP.format(resultado.remuneracionIndemnizacion)}, incluida la gratificación mensual) supera las 90 UF, por lo que la indemnización por años de servicio y el aviso previo se calcularon sobre el tope legal de ${CLP.format(resultado.remuneracionTopada)} (Art. 172). El feriado proporcional no tiene este tope (Art. 73) y se calculó sobre el sueldo, sin gratificación.`;
     cont.appendChild(note);
   }
 
@@ -456,6 +461,7 @@ document.getElementById('finiquito-form').addEventListener('submit', async (e) =
     rem2: parseFloat(document.getElementById('rem2').value) || 0,
     rem3: parseFloat(document.getElementById('rem3').value) || 0,
     valorUF,
+    gratificacionMensual: parseFloat(document.getElementById('gratificacionMensual').value) || 0,
     causal: document.getElementById('causal').value,
     obraDesde2019: document.getElementById('obraDesde2019').checked,
     avisoDado: document.getElementById('avisoDado').checked,
