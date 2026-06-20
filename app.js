@@ -28,8 +28,25 @@ function addMonths(date, n) {
   return d;
 }
 
+function addDays(date, n) {
+  const d = new Date(date);
+  d.setDate(d.getDate() + n);
+  return d;
+}
+
 function daysBetween(a, b) {
   return Math.round((b - a) / (1000 * 60 * 60 * 24));
+}
+
+function formatYMD(date) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function formatFechaLarga(date) {
+  return date.toLocaleDateString('es-CL');
 }
 
 // ---------- Cálculo de años/meses de servicio ----------
@@ -60,8 +77,8 @@ function aniosParaIndemnizacion(start, end, exentoTope) {
   return { aniosBrutos, aniosTopados, aplicoTope: !exentoTope && aniosBrutos > TOPE_ANIOS_INDEMNIZACION };
 }
 
-// Meses completos y fracción superior a 15 días (para indemnización por tiempo servido, obra/faena).
-function mesesParaTiempoServido(start, end) {
+// Meses completos (por aniversario mensual) y días restantes entre dos fechas, sin redondear.
+function mesesCompletosYResto(start, end) {
   let meses = 0;
   let cursor = new Date(start);
   while (true) {
@@ -73,9 +90,95 @@ function mesesParaTiempoServido(start, end) {
       break;
     }
   }
-  const diasRestantes = daysBetween(cursor, end);
-  if (diasRestantes > 15) meses++;
-  return meses;
+  return { meses, dias: daysBetween(cursor, end) };
+}
+
+// Meses para indemnización por tiempo servido (obra/faena): fracción superior a 15 días cuenta como mes completo.
+function mesesParaTiempoServido(start, end) {
+  const { meses, dias } = mesesCompletosYResto(start, end);
+  return dias > 15 ? meses + 1 : meses;
+}
+
+// ---------- Feriado: días hábiles -> días corridos, con calendario de feriados reales ----------
+
+const cacheFeriados = new Map();
+
+// Consulta la API pública de feriados legales de Chile (api.boostr.cl) para los años indicados.
+// Devuelve { set: Set<'YYYY-MM-DD'>, fallo: boolean } — fallo=true si no se pudo obtener el calendario de algún año.
+async function obtenerFeriadosParaAnios(anios) {
+  const set = new Set();
+  let fallo = false;
+  for (const anio of anios) {
+    if (!cacheFeriados.has(anio)) {
+      try {
+        const resp = await fetch(`https://api.boostr.cl/holidays/${anio}.json`);
+        if (!resp.ok) throw new Error('status ' + resp.status);
+        const data = await resp.json();
+        cacheFeriados.set(anio, (data.data || []).map(h => h.date));
+      } catch (err) {
+        cacheFeriados.set(anio, null);
+      }
+    }
+    const lista = cacheFeriados.get(anio);
+    if (lista === null) {
+      fallo = true;
+      continue;
+    }
+    lista.forEach(f => set.add(f));
+  }
+  return { set, fallo };
+}
+
+// Art. 69: el día sábado siempre es inhábil para efectos del feriado. El domingo y los feriados legales también lo son.
+function esHabilFeriado(date, feriadosSet) {
+  const dow = date.getDay(); // 0 = domingo, 6 = sábado
+  if (dow === 0 || dow === 6) return false;
+  return !feriadosSet.has(formatYMD(date));
+}
+
+// Convierte días hábiles de feriado en días corridos a indemnizar, contando desde el día siguiente
+// al término del contrato y agregando los sábados, domingos y feriados que caigan en el período (Art. 73).
+function habilesACorridos(diasHabilesDecimal, fechaInicioConteo, feriadosSet) {
+  const enteros = Math.floor(diasHabilesDecimal + 1e-9);
+  const fraccion = diasHabilesDecimal - enteros;
+  let cursor = new Date(fechaInicioConteo);
+  let corridos = 0;
+  let habilesContados = 0;
+  let salvaguarda = 0;
+  while (habilesContados < enteros && salvaguarda < 3650) {
+    corridos++;
+    if (esHabilFeriado(cursor, feriadosSet)) habilesContados++;
+    cursor = addDays(cursor, 1);
+    salvaguarda++;
+  }
+  return { diasCorridos: corridos + fraccion, fechaFinal: cursor };
+}
+
+// Valor diario para el pago del feriado proporcional.
+// Jornada completa: remuneración íntegra (Art. 71) / 30.
+// Jornada parcial: según la forma de pago pactada (Art. 71, dictámenes DT).
+function calcularValorDiarioFeriado(input, remuneracionIntegra, diasFeriadoBase) {
+  if (input.tipoJornada !== 'parcial') {
+    return { valor: remuneracionIntegra / 30, nota: 'remuneración íntegra ÷ 30' };
+  }
+  switch (input.formaPagoParcial) {
+    case 'semanal':
+      return { valor: input.montoParcial / 7, nota: 'sueldo semanal ÷ 7' };
+    case 'quincenal':
+      return { valor: input.montoParcial / 15, nota: 'sueldo quincenal ÷ 15' };
+    case 'dia':
+    case 'hora': {
+      const valorSemanal = input.valorUnitarioParcial * input.unidadesSemanalesParcial;
+      const remuneracionIntegraSemana = valorSemanal * 3;
+      const divisor = diasFeriadoBase * 1.4; // 15 días hábiles + 6 inhábiles = 21; 20 + 8 = 28
+      return {
+        valor: remuneracionIntegraSemana / divisor,
+        nota: `valor semanal (${CLP.format(valorSemanal)}) × 3 ÷ ${NUM.format(divisor)} días`
+      };
+    }
+    default: // mensual: igual que jornada completa
+      return { valor: remuneracionIntegra / 30, nota: 'sueldo mensual ÷ 30' };
+  }
 }
 
 // ---------- Lógica de causales ----------
@@ -93,6 +196,30 @@ function actualizarVisibilidadRemuneracion() {
   const esVariable = document.getElementById('esVariable').checked;
   document.getElementById('remFijaWrap').classList.toggle('hidden', esVariable);
   document.getElementById('remVariableWrap').classList.toggle('hidden', !esVariable);
+}
+
+function actualizarVisibilidadJornada() {
+  const tipo = document.getElementById('tipoJornada').value;
+  const forma = document.getElementById('formaPagoParcial').value;
+  const esParcial = tipo === 'parcial';
+  document.getElementById('jornadaParcialWrap').classList.toggle('hidden', !esParcial);
+
+  const requiereMonto = esParcial && (forma === 'semanal' || forma === 'quincenal');
+  const requiereUnitario = esParcial && (forma === 'dia' || forma === 'hora');
+
+  document.getElementById('montoParcialWrap').classList.toggle('hidden', !requiereMonto);
+  document.getElementById('unitarioParcialWrap').classList.toggle('hidden', !requiereUnitario);
+
+  if (requiereMonto) {
+    document.getElementById('montoParcialLabel').textContent = forma === 'semanal'
+      ? 'Sueldo semanal pactado (CLP)'
+      : 'Sueldo quincenal pactado (CLP)';
+  }
+  if (requiereUnitario) {
+    const esDia = forma === 'dia';
+    document.getElementById('valorUnitarioParcialLabel').textContent = esDia ? 'Valor por día trabajado (CLP)' : 'Valor por hora trabajada (CLP)';
+    document.getElementById('unidadesSemanalesParcialLabel').textContent = esDia ? 'Días trabajados a la semana' : 'Horas trabajadas a la semana';
+  }
 }
 
 // ---------- Obtención del valor de la UF ----------
@@ -116,7 +243,7 @@ async function obtenerUFDeHoy() {
 
 // ---------- Cálculo principal ----------
 
-function calcularFiniquito(input) {
+function calcularFiniquito(input, feriadosInfo) {
   const {
     fechaInicio, fechaTermino, region, antes1981, aniosOtrosEmpleadores,
     esVariable, remuneracionFija, rem1, rem2, rem3, valorUF,
@@ -128,7 +255,7 @@ function calcularFiniquito(input) {
   const end = parseDate(fechaTermino);
   const totalDias = daysBetween(start, end);
 
-  // Remuneración base (sin tope) y remuneración topada a 90 UF (Art. 172) para indemnizaciones.
+  // Remuneración íntegra (Art. 71, sin tope) y remuneración topada a 90 UF (Art. 172, solo para indemnizaciones).
   const remuneracionBase = esVariable ? (rem1 + rem2 + rem3) / 3 : remuneracionFija;
   const topeCLP = TOPE_UF_INDEMNIZACION * valorUF;
   const remuneracionTopada = Math.min(remuneracionBase, topeCLP);
@@ -145,10 +272,9 @@ function calcularFiniquito(input) {
   }
 
   // --- Indemnización por años de servicio (Art. 163) ---
-  let indemAnios = 0;
   if (CAUSALES_CON_INDEMNIZACION_ANIOS.has(causal) && totalDias >= 365) {
     const { aniosBrutos, aniosTopados, aplicoTope } = aniosParaIndemnizacion(start, end, antes1981);
-    indemAnios = remuneracionTopada * aniosTopados;
+    let indemAnios = remuneracionTopada * aniosTopados;
     let factorIncremento = 1;
     let notaIncremento = '';
     if (causal === '161bis') {
@@ -171,41 +297,49 @@ function calcularFiniquito(input) {
   }
 
   // --- Indemnización sustitutiva del aviso previo (Art. 162 / 163 bis) ---
-  let indemAviso = 0;
   if (causal === '163bis') {
-    indemAviso = remuneracionTopada;
-    agregar('Indemnización sustitutiva del aviso previo (Art. 163 bis N°2)', indemAviso, 'Promedio de las últimas remuneraciones mensuales devengadas');
+    agregar('Indemnización sustitutiva del aviso previo (Art. 163 bis N°2)', remuneracionTopada, 'Promedio de las últimas remuneraciones mensuales devengadas');
   } else if (CAUSALES_CON_AVISO_PREVIO_OPCIONAL.has(causal) && !avisoDado) {
-    indemAviso = remuneracionTopada;
-    agregar('Indemnización sustitutiva del aviso previo (Art. 162)', indemAviso, 'Equivalente a la última remuneración mensual devengada, por no darse aviso con 30 días de anticipación');
+    agregar('Indemnización sustitutiva del aviso previo (Art. 162)', remuneracionTopada, 'Equivalente a la última remuneración mensual devengada, por no darse aviso con 30 días de anticipación');
   }
 
   // --- Indemnización por tiempo servido, contratos por obra o faena (Art. 163 inciso 3°) ---
   if (causal === '159-5' && obraDesde2019 && totalDias >= 30) {
     const meses = mesesParaTiempoServido(start, end);
-    const monto = remuneracionDiaria > topeCLP / 30 ? (topeCLP / 30) * 2.5 * meses : remuneracionDiaria * 2.5 * meses;
-    agregar('Indemnización por tiempo servido — obra o faena (Art. 163 inciso 3°)', monto, `2,5 días por cada uno de los ${meses} mes(es) trabajados y fracción superior a 15 días`);
+    const remDiariaTopada = Math.min(remuneracionDiaria, topeCLP / 30);
+    agregar('Indemnización por tiempo servido — obra o faena (Art. 163 inciso 3°)', remDiariaTopada * 2.5 * meses, `2,5 días por cada uno de los ${meses} mes(es) trabajados y fracción superior a 15 días`);
   }
 
-  // --- Feriado proporcional (Art. 73) ---
+  // --- Feriado proporcional (Art. 73), con conversión días hábiles -> días corridos (Art. 69 y calendario real) ---
   const diasFeriadoBase = region === 'austral' ? 20 : 15;
-  let diasFeriado;
-  let notaFeriado;
+  const aniosActuales = aniosCompletos(start, end).years;
+  const aniosTotalesProgresivo = aniosActuales + Math.min(aniosOtrosEmpleadores || 0, 10);
+  const diasProgresivos = aniosTotalesProgresivo >= 10 ? Math.floor((aniosTotalesProgresivo - 10) / 3) : 0;
+  const diasFeriadoAnual = diasFeriadoBase + diasProgresivos;
+  const factorMensual = diasFeriadoAnual / 12;
+
+  let diasHabiles;
+  let notaCalculoHabiles;
   if (diasFeriadoManual && diasFeriadoManual > 0) {
-    diasFeriado = diasFeriadoManual;
-    notaFeriado = 'Días informados manualmente';
+    diasHabiles = diasFeriadoManual;
+    notaCalculoHabiles = `${NUM.format(diasHabiles)} día(s) hábil(es) informados manualmente`;
   } else {
-    const aniosActuales = aniosCompletos(start, end).years;
-    const aniosTotalesProgresivo = aniosActuales + Math.min(aniosOtrosEmpleadores || 0, 10);
-    const diasProgresivos = aniosTotalesProgresivo >= 10 ? Math.floor((aniosTotalesProgresivo - 10) / 3) : 0;
-    const diasFeriadoAnual = diasFeriadoBase + diasProgresivos;
     const { lastAnniversary } = aniosCompletos(start, end);
-    const diasDesdeUltimaAnualidad = daysBetween(lastAnniversary, end);
-    diasFeriado = (diasDesdeUltimaAnualidad / 30) * (diasFeriadoAnual / 12);
-    notaFeriado = `${diasFeriadoAnual} días de feriado anual (${diasFeriadoBase} base${diasProgresivos > 0 ? ' + ' + diasProgresivos + ' progresivo Art. 68' : ''}), proporcional a ${NUM.format(diasDesdeUltimaAnualidad)} días desde la última anualidad`;
+    const { meses, dias } = mesesCompletosYResto(lastAnniversary, end);
+    diasHabiles = factorMensual * meses + (factorMensual / 30) * dias;
+    notaCalculoHabiles = `${diasFeriadoAnual} días hábiles anuales (${diasFeriadoBase} base${diasProgresivos > 0 ? ' + ' + diasProgresivos + ' progresivo Art. 68' : ''}) ÷ 12 × (${meses} mes(es) y ${dias} día(s) desde la última anualidad)`;
   }
-  const montoFeriado = diasFeriado * remuneracionDiaria;
-  agregar('Feriado proporcional (Art. 73)', montoFeriado, `${NUM.format(diasFeriado)} día(s) — ${notaFeriado}`);
+
+  const fechaInicioConteo = addDays(end, 1);
+  const { diasCorridos, fechaFinal } = habilesACorridos(diasHabiles, fechaInicioConteo, feriadosInfo.set);
+  const { valor: valorDiarioFeriado, nota: notaValorDiario } = calcularValorDiarioFeriado(input, remuneracionBase, diasFeriadoBase);
+  const montoFeriado = diasCorridos * valorDiarioFeriado;
+
+  let notaFeriado = `${notaCalculoHabiles} = ${NUM.format(diasHabiles)} día(s) hábil(es) → ${NUM.format(diasCorridos)} día(s) corridos contados desde el ${formatFechaLarga(fechaInicioConteo)} (incluye sábados, domingos y feriados) × ${CLP.format(valorDiarioFeriado)} (${notaValorDiario})`;
+  if (feriadosInfo.fallo) {
+    notaFeriado += ' — Aviso: no se pudo descargar el calendario de feriados para todos los años involucrados; solo se excluyeron sábados y domingos, por lo que el resultado podría estar levemente subestimado.';
+  }
+  agregar('Feriado proporcional (Art. 73)', montoFeriado, notaFeriado);
 
   // --- Remuneración pendiente del último mes ---
   if (diasTrabajadosMes > 0) {
@@ -214,7 +348,7 @@ function calcularFiniquito(input) {
 
   // --- Otros haberes pendientes ---
   if (otrosHaberes > 0) {
-    agregar('Otros haberes pendientes', otrosHaberes, 'Comisiones, bonos u horas extra ya devengadas, informados manualmente');
+    agregar('Otros haberes pendientes', otrosHaberes, 'Comisiones, bonos, gratificación del mes u horas extra ya devengadas, informados manualmente');
   }
 
   return { detalle, total, remuneracionBase, remuneracionTopada, seAplicoTopeRemuneracion, totalDias };
@@ -274,7 +408,7 @@ function renderResultados(resultado) {
   if (resultado.seAplicoTopeRemuneracion) {
     const note = document.createElement('div');
     note.className = 'note-box';
-    note.textContent = `La remuneración mensual (${CLP.format(resultado.remuneracionBase)}) supera las 90 UF, por lo que las indemnizaciones se calcularon sobre el tope legal de ${CLP.format(resultado.remuneracionTopada)} (Art. 172).`;
+    note.textContent = `La remuneración mensual (${CLP.format(resultado.remuneracionBase)}) supera las 90 UF, por lo que las indemnizaciones por años de servicio y aviso previo se calcularon sobre el tope legal de ${CLP.format(resultado.remuneracionTopada)} (Art. 172). El feriado proporcional no tiene este tope (Art. 73) y se calculó sobre la remuneración íntegra completa.`;
     cont.appendChild(note);
   }
 
@@ -287,8 +421,10 @@ function renderResultados(resultado) {
 document.getElementById('causal').addEventListener('change', actualizarVisibilidadCampos);
 document.getElementById('esVariable').addEventListener('change', actualizarVisibilidadRemuneracion);
 document.getElementById('btnUF').addEventListener('click', obtenerUFDeHoy);
+document.getElementById('tipoJornada').addEventListener('change', actualizarVisibilidadJornada);
+document.getElementById('formaPagoParcial').addEventListener('change', actualizarVisibilidadJornada);
 
-document.getElementById('finiquito-form').addEventListener('submit', (e) => {
+document.getElementById('finiquito-form').addEventListener('submit', async (e) => {
   e.preventDefault();
 
   const fechaInicio = document.getElementById('fechaInicio').value;
@@ -326,7 +462,12 @@ document.getElementById('finiquito-form').addEventListener('submit', (e) => {
     recargo: document.getElementById('recargo').value,
     diasFeriadoManual: parseFloat(document.getElementById('diasFeriadoManual').value) || 0,
     diasTrabajadosMes: parseFloat(document.getElementById('diasTrabajadosMes').value) || 0,
-    otrosHaberes: parseFloat(document.getElementById('otrosHaberes').value) || 0
+    otrosHaberes: parseFloat(document.getElementById('otrosHaberes').value) || 0,
+    tipoJornada: document.getElementById('tipoJornada').value,
+    formaPagoParcial: document.getElementById('formaPagoParcial').value,
+    montoParcial: parseFloat(document.getElementById('montoParcial').value) || 0,
+    valorUnitarioParcial: parseFloat(document.getElementById('valorUnitarioParcial').value) || 0,
+    unidadesSemanalesParcial: parseFloat(document.getElementById('unidadesSemanalesParcial').value) || 0
   };
 
   if (input.esVariable && input.rem1 === 0 && input.rem2 === 0 && input.rem3 === 0) {
@@ -337,11 +478,31 @@ document.getElementById('finiquito-form').addEventListener('submit', (e) => {
     alert('Debe ingresar la última remuneración mensual.');
     return;
   }
+  if (input.tipoJornada === 'parcial' && (input.formaPagoParcial === 'semanal' || input.formaPagoParcial === 'quincenal') && input.montoParcial === 0) {
+    alert('Debe ingresar el sueldo semanal o quincenal pactado.');
+    return;
+  }
+  if (input.tipoJornada === 'parcial' && (input.formaPagoParcial === 'dia' || input.formaPagoParcial === 'hora') && (input.valorUnitarioParcial === 0 || input.unidadesSemanalesParcial === 0)) {
+    alert('Debe ingresar el valor por día/hora y las unidades semanales trabajadas.');
+    return;
+  }
 
-  const resultado = calcularFiniquito(input);
-  renderResultados(resultado);
+  const submitBtn = document.querySelector('#finiquito-form button[type="submit"]');
+  const textoOriginal = submitBtn.textContent;
+  submitBtn.disabled = true;
+  submitBtn.textContent = 'Calculando... (consultando feriados)';
+  try {
+    const anioTermino = parseDate(fechaTermino).getFullYear();
+    const feriadosInfo = await obtenerFeriadosParaAnios([anioTermino, anioTermino + 1]);
+    const resultado = calcularFiniquito(input, feriadosInfo);
+    renderResultados(resultado);
+  } finally {
+    submitBtn.disabled = false;
+    submitBtn.textContent = textoOriginal;
+  }
 });
 
 // Estado inicial de visibilidad
 actualizarVisibilidadCampos();
 actualizarVisibilidadRemuneracion();
+actualizarVisibilidadJornada();

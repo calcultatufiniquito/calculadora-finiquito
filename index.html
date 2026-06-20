@@ -101,7 +101,7 @@
           <small id="ufStatus" class="hint"></small>
         </div>
       </div>
-      <p class="hint">Tope legal: ninguna indemnización puede calcularse sobre una remuneración mensual superior a 90 UF (Art. 172).</p>
+      <p class="hint">Tope legal: ninguna indemnización puede calcularse sobre una remuneración mensual superior a 90 UF (Art. 172). No incluya aquí la gratificación legal o convencional (Art. 42 letra e) — si corresponde pagar la cuota de gratificación del mes de término, regístrela en "Otros haberes pendientes" más abajo.</p>
     </section>
 
     <section class="card">
@@ -161,10 +161,50 @@
 
     <section class="card">
       <h2><span class="step-badge">4</span>Feriado (vacaciones) y otros haberes pendientes</h2>
+
+      <div class="field">
+        <label for="tipoJornada">Tipo de jornada</label>
+        <select id="tipoJornada">
+          <option value="completa">Jornada completa u ordinaria</option>
+          <option value="parcial">Jornada parcial</option>
+        </select>
+      </div>
+
+      <div id="jornadaParcialWrap" class="hidden">
+        <div class="field">
+          <label for="formaPagoParcial">Forma de pago pactada</label>
+          <select id="formaPagoParcial">
+            <option value="mensual">Sueldo mensual fijo (igual que jornada completa)</option>
+            <option value="semanal">Sueldo semanal fijo</option>
+            <option value="quincenal">Sueldo quincenal fijo</option>
+            <option value="dia">Valor por día trabajado</option>
+            <option value="hora">Valor por hora trabajada</option>
+          </select>
+          <p class="hint">Esto solo determina el valor día usado para pagar el feriado proporcional (Art. 71). Para las indemnizaciones por años de servicio y aviso previo, siga usando la remuneración mensual de la sección 2.</p>
+        </div>
+        <div id="montoParcialWrap" class="grid-2 hidden">
+          <div class="field">
+            <label id="montoParcialLabel" for="montoParcial">Sueldo semanal/quincenal pactado (CLP)</label>
+            <input type="number" id="montoParcial" min="0" step="1">
+          </div>
+        </div>
+        <div id="unitarioParcialWrap" class="grid-2 hidden">
+          <div class="field">
+            <label id="valorUnitarioParcialLabel" for="valorUnitarioParcial">Valor por día/hora trabajada (CLP)</label>
+            <input type="number" id="valorUnitarioParcial" min="0" step="1">
+          </div>
+          <div class="field">
+            <label id="unidadesSemanalesParcialLabel" for="unidadesSemanalesParcial">Días/horas trabajadas a la semana</label>
+            <input type="number" id="unidadesSemanalesParcial" min="0" step="0.5">
+          </div>
+        </div>
+      </div>
+
       <div class="grid-2">
         <div class="field">
-          <label for="diasFeriadoManual">Días de feriado legal pendientes (si los conoce con exactitud, opcional)</label>
+          <label for="diasFeriadoManual">Días HÁBILES de feriado pendientes (si los conoce con exactitud, opcional)</label>
           <input type="number" id="diasFeriadoManual" min="0" step="0.01" placeholder="Dejar en blanco para calcular automáticamente">
+          <p class="hint">Ingrese días hábiles (lunes a viernes, sin festivos), no días corridos. La calculadora agrega automáticamente los sábados, domingos y feriados según el calendario oficial.</p>
         </div>
         <div class="field">
           <label for="diasTrabajadosMes">Días trabajados y no pagados del último mes</label>
@@ -172,7 +212,7 @@
         </div>
       </div>
       <div class="field">
-        <label for="otrosHaberes">Otros haberes pendientes (comisiones, bonos, horas extra ya devengadas) en CLP</label>
+        <label for="otrosHaberes">Otros haberes pendientes (comisiones, bonos, cuota de gratificación del mes, horas extra ya devengadas) en CLP</label>
         <input type="number" id="otrosHaberes" min="0" step="1" value="0">
       </div>
     </section>
